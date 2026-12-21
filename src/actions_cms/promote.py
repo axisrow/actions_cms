@@ -95,13 +95,21 @@ def plan(site: Site, approve_all: bool = False) -> tuple[list[Move], list[Proble
             meta = {**meta, "status": "approved"}
         moves.append(Move(draft, target, gen.prepare_post(site, meta, slug), body))
 
-    # Publishing ends with an index rebuild over every article, so anything that would break it —
-    # a malformed post already on the site, a draft left out of this run — has to surface now.
+    # Publishing ends with an index rebuild, so the index as it will be *after* the move — a malformed
+    # post already on the site, a draft left out of this run, an article the index cannot store —
+    # has to be built cleanly now, while nothing has moved yet.
     flagged = {problem.path for problem in problems}
     try:
-        index.build(site)
+        leaving = {site.show(move.draft) for move in moves}
+        final = [item for item in index.build(site) if item["path"] not in leaving]
     except ContentError as e:
+        final = []
         problems += [problem for problem in e.problems if problem.path not in flagged]
+    for move in moves:
+        try:
+            final.append(index.entry(site, move.target, move.meta))
+        except ContentError as e:  # name the draft: the post does not exist yet
+            problems += [Problem(move.draft, problem.message) for problem in e.problems]
 
     return moves, problems
 
@@ -109,7 +117,7 @@ def plan(site: Site, approve_all: bool = False) -> tuple[list[Move], list[Proble
 def promote(site: Site, approve_all: bool = False) -> list[Move]:
     """Move the selected drafts into the posts folder and rebuild the index.
 
-    Raises ContentError before moving anything if any selected draft has a problem.
+    Raises ContentError before moving anything if the site or any selected draft has a problem.
     """
     moves, problems = plan(site, approve_all)
     if problems:
@@ -121,6 +129,5 @@ def promote(site: Site, approve_all: bool = False) -> list[Move]:
         batch = move.draft.parent
         if batch != site.drafts and not any(batch.iterdir()):
             batch.rmdir()
-    if moves:
-        index.sync(site)
+    index.sync(site)  # with nothing to move too: a publish that broke off earlier left the index to rebuild
     return moves

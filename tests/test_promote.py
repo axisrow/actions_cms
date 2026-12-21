@@ -1,4 +1,5 @@
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -67,6 +68,29 @@ def test_no_drafts_is_not_an_error(site):
     assert promote.promote(site, approve_all=True) == []
 
 
+def test_a_publish_that_broke_at_the_index_is_repaired_from_the_markdown(site, monkeypatch):
+    post(site)
+    draft(site, "01-first-post.md", status="approved")
+    site.index.parent.mkdir(parents=True)
+    site.index.write_text('[{"slug": "old-post", "ti', encoding="utf-8")  # what a save cut short leaves behind
+    promote.promote(site)  # the broken file neither stops the move nor survives it
+    sound = site.index.read_bytes()
+
+    def no_space(self, target):
+        raise OSError("No space left on device")
+
+    draft(site, "02-second-post.md", title="Second post", status="approved")
+    monkeypatch.setattr(Path, "replace", no_space)  # the index cannot be saved
+    with pytest.raises(OSError, match="No space left"):
+        promote.promote(site)
+    monkeypatch.undo()
+    assert site.index.read_bytes() == sound  # a failed save leaves the index that was there, whole
+    assert promote.promote(site, approve_all=True) == []  # nothing left to move — and still the index is rebuilt
+    assert [(i["slug"], i["status"]) for i in load_index(site.index)] == [
+        ("old-post", "approved"), ("first-post", "approved"), ("second-post", "approved"),
+    ]
+
+
 @pytest.mark.parametrize("name, overrides, body, fragment", [
     ("01-first-post.md", {"rubric": "opinion"}, BODY, "unknown rubric 'opinion'"),
     ("01-first-post.md", {"summary": None}, BODY, "missing summary"),
@@ -80,6 +104,7 @@ def test_no_drafts_is_not_an_error(site):
     ("01-first-post.md", {"categories": ["Guides"]}, BODY, "categories must include 'News'"),
     ("01-first-post.md", {"categories": "News"}, BODY, "categories must be a list"),
     ("01-first-post.md", {"slug": "another-slug"}, BODY, "differs from the file name"),
+    ("01-first-post.md", {"tags": [dt.date(2026, 1, 1)]}, BODY, "the index cannot store this article"),
 ])
 def test_one_bad_draft_stops_the_whole_batch(site, name, overrides, body, fragment):
     draft(site, "02-good.md", title="Good")
