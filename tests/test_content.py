@@ -1,4 +1,5 @@
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -72,3 +73,21 @@ def test_index_roundtrip(tmp_path):
     assert load_index(path) == [{"slug": "a", "title": "Заголовок"}]
     assert "Заголовок" in path.read_text(encoding="utf-8")  # not \u-escaped
     assert path.read_text(encoding="utf-8").endswith("\n")
+
+
+@pytest.mark.parametrize("step", ["write_text", "replace"])
+def test_a_failed_index_save_leaves_no_temp_file_behind(tmp_path, monkeypatch, step):
+    path = tmp_path / "content" / "index.json"
+    save_index(path, [{"slug": "a"}])
+    before = path.read_bytes()
+
+    def no_space(self, *args, **kwargs):
+        self.touch()  # the file is created before the write runs out of space
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, step, no_space)
+    with pytest.raises(OSError, match="No space left"):
+        save_index(path, [{"slug": "b"}])
+    monkeypatch.undo()
+    assert path.read_bytes() == before  # the previous index is whole
+    assert [p.name for p in path.parent.iterdir()] == ["index.json"]  # and nothing is left next to it
