@@ -95,21 +95,15 @@ def plan(site: Site, approve_all: bool = False) -> tuple[list[Move], list[Proble
             meta = {**meta, "status": "approved"}
         moves.append(Move(draft, target, gen.prepare_post(site, meta, slug), body))
 
-    # Publishing ends with an index rebuild, so the index as it will be *after* the move — a malformed
-    # post already on the site, a draft left out of this run, an article the index cannot store —
-    # has to be built cleanly now, while nothing has moved yet.
+    # Publishing ends with an index rebuild over every article, so anything that would break it —
+    # a malformed post already on the site, a draft left out of this run, an article the index cannot
+    # store — has to surface now, before anything moves. A draft being moved is already on disk with
+    # the same title, date, rubric, tags and status as its post, so this pass covers it too.
     flagged = {problem.path for problem in problems}
     try:
-        leaving = {site.show(move.draft) for move in moves}
-        final = [item for item in index.build(site) if item["path"] not in leaving]
+        index.build(site)
     except ContentError as e:
-        final = []
         problems += [problem for problem in e.problems if problem.path not in flagged]
-    for move in moves:
-        try:
-            final.append(index.entry(site, move.target, move.meta))
-        except ContentError as e:  # name the draft: the post does not exist yet
-            problems += [Problem(move.draft, problem.message) for problem in e.problems]
 
     return moves, problems
 

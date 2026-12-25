@@ -113,6 +113,7 @@ def test_one_bad_draft_stops_the_whole_batch(site, name, overrides, body, fragme
     with pytest.raises(ContentError) as e:
         promote.promote(site, approve_all=True)
     assert {p.path for p in e.value.problems} == {bad}
+    assert len(set(e.value.problems)) == len(e.value.problems)  # none is reported twice
     assert any(fragment in p.message for p in e.value.problems)
     assert snapshot(site.root) == before  # nothing moved, nothing written
 
