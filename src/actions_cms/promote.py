@@ -96,7 +96,9 @@ def plan(site: Site, approve_all: bool = False) -> tuple[list[Move], list[Proble
         moves.append(Move(draft, target, gen.prepare_post(site, meta, slug), body))
 
     # Publishing ends with an index rebuild over every article, so anything that would break it —
-    # a malformed post already on the site, a draft left out of this run — has to surface now.
+    # a malformed post already on the site, a draft left out of this run, an article the index cannot
+    # store — has to surface now, before anything moves. A draft being moved is already on disk with
+    # the same title, date, rubric, tags and status as its post, so this pass covers it too.
     flagged = {problem.path for problem in problems}
     try:
         index.build(site)
@@ -109,7 +111,7 @@ def plan(site: Site, approve_all: bool = False) -> tuple[list[Move], list[Proble
 def promote(site: Site, approve_all: bool = False) -> list[Move]:
     """Move the selected drafts into the posts folder and rebuild the index.
 
-    Raises ContentError before moving anything if any selected draft has a problem.
+    Raises ContentError before moving anything if the site or any selected draft has a problem.
     """
     moves, problems = plan(site, approve_all)
     if problems:
@@ -121,6 +123,5 @@ def promote(site: Site, approve_all: bool = False) -> list[Move]:
         batch = move.draft.parent
         if batch != site.drafts and not any(batch.iterdir()):
             batch.rmdir()
-    if moves:
-        index.sync(site)
+    index.sync(site)  # with nothing to move too: a publish that broke off earlier left the index to rebuild
     return moves
