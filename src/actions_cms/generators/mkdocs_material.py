@@ -41,7 +41,22 @@ def _config(site: Site) -> dict:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=_TolerantLoader)  # noqa: S506 — safe subclass
     except yaml.YAMLError as e:
         raise ConfigError(f"{CONFIG}: invalid YAML: {' '.join(str(e).split())}") from e
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    if "INHERIT" not in data:
+        return data
+
+    # Use MkDocs' own relative-path and deep-merge rules without executing YAML tags.
+    if importlib.util.find_spec("mkdocs") is None:
+        raise ConfigError("INHERIT requires mkdocs — pip install -r requirements.txt")
+    from mkdocs.exceptions import ConfigurationError
+    from mkdocs.utils.yaml import yaml_load
+
+    try:
+        with path.open("rb") as source:
+            return yaml_load(source, loader=_TolerantLoader)
+    except (ConfigurationError, OSError, TypeError, RecursionError, ValueError) as e:
+        raise ConfigError(f"{CONFIG}: invalid INHERIT: {e}") from e
 
 
 def _plugin(config: dict, name: str) -> dict | None:
@@ -138,12 +153,15 @@ def check_site(site: Site) -> list[Problem]:
     return problems
 
 
-def build(site: Site, capture: bool = False) -> subprocess.CompletedProcess:
+def build(site: Site, capture: bool = False, *, output_dir: Path | None = None) -> subprocess.CompletedProcess:
     """`mkdocs build --strict` in the site root."""
     if importlib.util.find_spec("mkdocs") is None:
         raise ConfigError("mkdocs is not installed — pip install -r requirements.txt")
+    command = [sys.executable, "-m", "mkdocs", "build", "--strict"]
+    if output_dir is not None:
+        command.extend(["--site-dir", str(output_dir)])
     return subprocess.run(
-        [sys.executable, "-m", "mkdocs", "build", "--strict"],
+        command,
         cwd=site.root,
         text=True,
         stdout=subprocess.PIPE if capture else None,

@@ -44,5 +44,8 @@ def preview_build(site: Site) -> tuple[bool, str]:
             promote.promote(copy, approve_all=True)
         except ContentError as e:  # static() normally reports these first
             return False, "\n".join(str(p) for p in e.problems).replace(str(copy_root), str(site.root))
-        result = gen.build(copy, capture=True)
-        return result.returncode == 0, (result.stdout or "").replace(str(copy_root), str(site.root))
+        # Keep output outside the copied tree, even for an absolute site_dir.
+        output_dir = copy_root.parent / "output"
+        result = gen.build(copy, capture=True, output_dir=output_dir)
+        log = (result.stdout or "").replace(str(copy_root), str(site.root))
+        return result.returncode == 0, log.replace(str(output_dir), f"{site.root} (preview output)")

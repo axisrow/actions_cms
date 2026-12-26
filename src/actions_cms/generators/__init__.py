@@ -6,7 +6,7 @@ A generator module provides:
     prepare_post(site, meta, slug)         -> front-matter of the published post
     check_post(site, settings, meta, body) -> list[str] of problems with one draft
     check_site(site)                       -> list[Problem] with the site configuration
-    build(site, capture=False)             -> CompletedProcess of a strict build
+    build(site, capture=False, *, output_dir=None) -> CompletedProcess of a strict build
     output_dir(site)                       -> where the built site lands
 """
 from __future__ import annotations

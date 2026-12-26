@@ -97,3 +97,10 @@ def test_the_separator_is_optional_unless_mkdocs_requires_it(tmp_path):
     site = make_site(tmp_path, mkdocs="plugins:\n  - blog\n")
     draft(site, body="\nJust a lead.\n")
     assert validate.static(site) == []
+
+
+def test_missing_inherited_config_is_reported(tmp_path):
+    pytest.importorskip("mkdocs")
+    site = make_site(tmp_path, mkdocs="INHERIT: missing.yml\n")
+    with pytest.raises(ConfigError, match="invalid INHERIT: .*missing.yml"):
+        gen.settings(site)

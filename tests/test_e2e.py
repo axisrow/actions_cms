@@ -47,3 +47,32 @@ def test_preview_build_catches_what_static_checks_cannot(site, capsys):
     captured = capsys.readouterr()
     assert "missing-page.md" in captured.out and "preview build failed" in captured.err
     assert snapshot(site.root) == before
+
+
+def test_preview_preserves_absolute_site_dir(site, tmp_path):
+    output = tmp_path / "existing build"
+    output.mkdir()
+    (output / "index.html").write_text("previous build", encoding="utf-8")
+    with (site.root / "mkdocs.yml").open("a", encoding="utf-8") as config_file:
+        config_file.write(f"\nsite_dir: '{output.as_posix()}'\n")
+
+    before = snapshot(tmp_path)
+    assert main(["--root", str(site.root), "validate", "--build"]) == 0
+    assert snapshot(tmp_path) == before
+
+    assert main(["--root", str(site.root), "build"]) == 0
+    assert (output / "index.html").read_text(encoding="utf-8") != "previous build"
+
+
+def test_validate_inherits_blog_and_output_dir(site):
+    parent = site.root / "settings" / "base.yml"
+    parent.parent.mkdir()
+    config_file = site.root / "mkdocs.yml"
+    config_file.rename(parent)
+    with parent.open("a", encoding="utf-8") as base:
+        base.write("\nsite_dir: public\n")
+    config_file.write_text("INHERIT: settings/base.yml\nsite_name: Child\n", encoding="utf-8")
+
+    assert generators.get(site.generator).output_dir(site) == site.root / "public"
+    assert main(["--root", str(site.root), "validate", "--build"]) == 0
+    assert not (site.root / "public").exists()
