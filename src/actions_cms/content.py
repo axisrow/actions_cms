@@ -49,9 +49,21 @@ def slug_of(path: Path) -> str:
 
 
 def load_index(path: Path) -> list[dict]:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    """The saved index, `[]` when there is none yet. ContentError when the file is not a JSON list."""
+    if not path.exists():
+        return []
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(items, list):
+            raise ValueError("not a list")
+    except ValueError as e:  # a truncated or hand-edited file: JSONDecodeError and UnicodeDecodeError included
+        raise ContentError([Problem(path, f"unreadable ({e}) — `cms index sync` rebuilds it from the articles")]) from e
+    return items
 
 
 def save_index(path: Path, items: list[dict]) -> None:
+    """Replace the index in one step, so a write that fails leaves the previous file as it was."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
