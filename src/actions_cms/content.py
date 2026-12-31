@@ -62,8 +62,11 @@ def load_index(path: Path) -> list[dict]:
 
 
 def save_index(path: Path, items: list[dict]) -> None:
-    """Replace the index in one step, so a write that fails leaves the previous file as it was."""
+    """Replace the index in one step, so a write that fails leaves the previous file as it was — and no temp file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    try:
+        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)  # a failed write or replace, an interrupt: nothing is left to commit by mistake
