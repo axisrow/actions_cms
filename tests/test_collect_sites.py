@@ -108,6 +108,23 @@ def test_rss_is_tried_first_and_keywords_filter_titles(site, capsys):
     assert "Rss [rss]: 2 links, 1 relevant, +1 new" in capsys.readouterr().out
 
 
+def test_html_is_used_when_keywords_exclude_every_rss_title(site, capsys):
+    configure(site, [{
+        "name": "Blog", "rss": "https://rss.example/feed/", "articles": "https://html.example/blog/",
+        "keywords": ["GADGET"],
+    }])
+    assert collected(site) == [
+        {"source": "Blog", "title": "Gadget maintenance in ten steps", "url": "https://html.example/blog/gadget-maintenance/"},
+    ]
+    assert "Blog [html]: 2 links, 1 relevant, +1 new" in capsys.readouterr().out
+
+
+def test_no_keyword_matches_is_a_successful_empty_collection(site, capsys):
+    configure(site, [{"name": "Blog", "rss": "https://rss.example/feed/", "keywords": ["missing"]}])
+    assert collected(site) is None
+    assert "Blog [rss]: 2 links, 0 relevant, +0 new" in capsys.readouterr().out
+
+
 def test_a_url_seen_in_any_earlier_file_is_not_reported_again(site):
     configure(site, [{"name": "Html", "articles": "https://html.example/blog/"}])
     site.sites.inbox.mkdir(parents=True)

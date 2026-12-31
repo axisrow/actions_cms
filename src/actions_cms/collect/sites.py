@@ -7,7 +7,7 @@ list values are groups of sites. A site is collected if it has `articles` or `rs
       rss: https://example.com/feed/          # optional, tried first
       keywords: [...]                         # optional: keep only titles with one of these words
 
-Per site, sources are tried in order until one yields links:
+Per site, sources are tried in order until one yields relevant links after cleaning and keyword filtering:
   1. `rss`      — the site's own feed;
   2. `articles` — links found in the HTML of the section;
   3. sitemap    — URLs under the section path, from robots.txt `Sitemap:` or /sitemap.xml
@@ -140,8 +140,12 @@ def from_sitemap(section: str, fetch: Callable[[str], str]) -> list[Link]:
     return [(u, slug_title(u)) for u in dict.fromkeys(sitemap_urls(section, fetch)) if in_section(u, section)]
 
 
-def collect_one(entry: dict, fetch: Callable[[str], str], user_agent: str, parse: Callable) -> tuple[str, list[Link]]:
-    """(method that worked, links). Raises RuntimeError listing what was tried if nothing did."""
+def collect_one(
+    entry: dict, fetch: Callable[[str], str], user_agent: str, parse: Callable,
+) -> tuple[str, int, list[Link]]:
+    """Return the method, cleaned link count and relevant links from the first matching source."""
+    keywords = [str(k).lower() for k in entry.get("keywords") or []]
+    filtered = None
     sources = (
         ("rss", entry.get("rss"), lambda src: from_rss(src, user_agent, parse)),
         ("html", entry.get("articles"), lambda src: from_html(src, fetch)),
@@ -156,9 +160,17 @@ def collect_one(entry: dict, fetch: Callable[[str], str], user_agent: str, parse
         except Exception as e:  # one dead source must not stop the rest
             tried.append(f"{method}: {e}")
             continue
-        if links:
-            return method, links
-        tried.append(f"{method}: 0")
+        if not links:
+            tried.append(f"{method}: 0")
+            continue
+        links = clean(links)
+        relevant = [(u, t) for u, t in links if not keywords or any(k in t.lower() for k in keywords)]
+        if relevant:
+            return method, len(links), relevant
+        if filtered is None:
+            filtered = method, len(links), []
+    if filtered is not None:  # a working source with no matches is not a collection failure
+        return filtered
     raise RuntimeError("; ".join(tried) or "no source configured")
 
 
@@ -192,13 +204,10 @@ def collect(
     for entry in watched:
         name = entry.get("name") or urlparse(entry.get("articles") or entry["rss"]).netloc
         try:
-            method, links = collect_one(entry, fetch, site.sites.user_agent, parse)
+            method, count, relevant = collect_one(entry, fetch, site.sites.user_agent, parse)
         except Exception as e:
             print(f"! {name}: {e}")
             continue
-        keywords = [str(k).lower() for k in entry.get("keywords") or []]
-        links = clean(links)
-        relevant = [(u, t) for u, t in links if not keywords or any(k in t.lower() for k in keywords)]
         added = 0
         for url, title in relevant:
             if url in seen:
@@ -207,7 +216,7 @@ def collect(
             seen.add(url)
             added += 1
         total += added
-        print(f"{name} [{method}]: {len(links)} links, {len(relevant)} relevant, +{added} new")
+        print(f"{name} [{method}]: {count} links, {len(relevant)} relevant, +{added} new")
 
     if not total:
         print(f"{site.show(inbox)}: nothing new")
